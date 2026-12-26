@@ -1,0 +1,63 @@
+name: Build StreamPluse Android APK
+
+on:
+  push:
+    paths:
+      - '*.zip'
+      - '**/*.zip'
+      - 'app/**'
+      - '*.gradle.kts'
+      - 'gradle.properties'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Extract uploaded Android project ZIP (if present)
+        shell: bash
+        run: |
+          set -euo pipefail
+          ZIP_FILE="$(find . -maxdepth 3 -type f -name '*.zip' ! -path './_android_extract/*' | sort | head -n 1 || true)"
+          if [[ -n "$ZIP_FILE" ]]; then
+            echo "Extracting $ZIP_FILE"
+            mkdir -p _android_extract
+            unzip -q "$ZIP_FILE" -d _android_extract
+            PROJECT_ROOT="$(find _android_extract -type f -name settings.gradle.kts -printf '%h\n' | head -n 1)"
+            if [[ -z "$PROJECT_ROOT" ]]; then
+              echo "The uploaded ZIP does not contain an Android Gradle project (settings.gradle.kts)."
+              exit 1
+            fi
+            cp -a "$PROJECT_ROOT"/. .
+          fi
+          test -f settings.gradle.kts
+          test -f app/build.gradle.kts
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Build debug APK
+        run: gradle --no-daemon clean assembleDebug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: StreamPluse-Android-APK
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 30
+          
